@@ -30,7 +30,7 @@
       <dt class="v-dark">3D view</dt><dd>The view being exported. Only elements visible in it are included (hidden elements, categories and anything outside the section box are left out).</dd>
       <dt class="v-gold">Shared coordinates</dt><dd>SVY21 Easting, Northing and elevation of the model origin, plus the angle of project north from true north. A warning appears if the numbers don't look like SVY21.</dd>
       <dt class="v-dark">Ground level</dt><dd>This level becomes 0 m in the flyover, so the building sits on the map surface. Defaults to the level closest to 0.</dd>
-      <dt class="v-dark">Include linked models</dt><dd>Also exports the geometry of linked RVT files that are visible in the view. Off by default.</dd>
+      <dt class="v-dark">Include linked models</dt><dd>Also exports linked RVT files that are visible in the view, element by element, placed with the link's position and grouped under their own categories (Walls, Floors...). On Revit 2024+ only linked elements visible in the view are taken. Links that are not loaded are skipped and listed in the report. Off by default.</dd>
     </dl>
   </div>
 

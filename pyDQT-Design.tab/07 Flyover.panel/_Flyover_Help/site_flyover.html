@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Plot 6 site flyover</title>
+<title>Site flyover</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -47,7 +47,7 @@ button.on{background:#14202b;color:#fff}
 <div class="row"><button id="bDraw">Draw on map</button><button id="bUndo">Undo point</button><button id="bClear">Clear</button></div>
 <div class="hint">Draw: click the plot corners on the map, then press Draw again to finish.</div>
 <label>Or paste coordinates, one point per line — lat, lng or SVY21 E, N</label>
-<textarea id="coords" placeholder="1.26420, 103.81210&#10;or&#10;26105.2, 28410.7"></textarea>
+<textarea id="coords" placeholder="1.28440, 103.85150&#10;or&#10;29850.5, 29620.0"></textarea>
 <div class="row"><button id="bApply">Apply coordinates</button></div>
 
 <h3>2 · Text and massing</h3>
@@ -83,11 +83,11 @@ button.on{background:#14202b;color:#fff}
 {
 const KEY='plotFlyover.v1';
 const FLY=window.FLY={grow:1,hasModel:false};
-const PIN=[103.81253,1.26389]; // Marina at Keppel Bay (from the shared Google Maps link)
+const PIN=[103.85190,1.28400]; // generic start point (central Singapore) - the boundary / .glb sets the real site
 const D={
-  title:'KEPPEL BAY PLOT 6', sub:'Keppel Bay, Singapore', h:40, dur:18, orbit:40, bld:'1',
+  title:'PROJECT NAME', sub:'Site location', h:40, dur:18, orbit:40, bld:'1',
   // placeholder ~90 m square at the pin — replace with the real boundary
-  poly:[[103.81213,1.26429],[103.81293,1.26429],[103.81293,1.26349],[103.81213,1.26349]],
+  poly:[[103.85150,1.28440],[103.85230,1.28440],[103.85230,1.28360],[103.85150,1.28360]],
   end:null, anchor:'', rot:0, elev:0, mscale:1
 };
 let S; try{S=Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){S=Object.assign({},D)}
@@ -156,7 +156,7 @@ map.on('load',()=>{
   map.addLayer({id:'plot-line',type:'line',source:'plot',layout:{'line-join':'round'},paint:{'line-color':'#ffd400','line-width':4}});
   map.addLayer({id:'pts',type:'circle',source:'pts',paint:{'circle-radius':5,'circle-color':'#ffd400','circle-stroke-color':'#000','circle-stroke-width':1.5}});
   applyBld(); map.jumpTo(endShot()); showStatic();
-  status('Ready. The yellow square is a placeholder — draw or paste the real Plot 6 boundary.');
+  status('Ready. The yellow square is a placeholder — draw or paste the real plot boundary.');
 });
 const refresh=()=>{if(!map.getSource('plot'))return;map.getSource('plot').setData(polyFC());map.getSource('pts').setData(ptsFC());save()};
 const applyBld=()=>{if(map.getLayer('bld'))map.setLayoutProperty('bld','visibility',S.bld==='1'?'visible':'none')};
