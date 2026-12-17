@@ -118,13 +118,14 @@ class Collector(object):
         self._mat_color = {}   # material id int -> rgba or None
 
     # ---- materials
-    def _rgba_of_material(self, mid):
-        key = _id(mid)
+    def _rgba_of_material(self, mid, src_doc=None):
+        src_doc = src_doc or doc
+        key = (src_doc.GetHashCode(), _id(mid))
         if key in self._mat_color:
             return self._mat_color[key]
         rgba = None
-        if key > 0:
-            m = doc.GetElement(mid)
+        if key[1] > 0:
+            m = src_doc.GetElement(mid)
             if isinstance(m, DB.Material):
                 c = m.Color
                 if c is not None and c.IsValid:
@@ -133,10 +134,10 @@ class Collector(object):
         self._mat_color[key] = rgba
         return rgba
 
-    def _mat(self, mid, cat):
-        rgba = self._rgba_of_material(mid) if mid is not None else None
+    def _mat(self, mid, cat, src_doc=None):
+        rgba = self._rgba_of_material(mid, src_doc) if mid is not None else None
         if rgba is None and cat is not None and cat.Material is not None:
-            rgba = self._rgba_of_material(cat.Material.Id)
+            rgba = self._rgba_of_material(cat.Material.Id, src_doc)
         if rgba is None:
             rgba = GREY
         key = tuple(round(v, 3) for v in rgba)
@@ -151,7 +152,7 @@ class Collector(object):
         g = self.groups.setdefault(cat_name, {})
         return g.setdefault(mat, {"pos": [], "idx": []})
 
-    def _add_mesh(self, mesh, cat_name, mat):
+    def _add_mesh(self, mesh, cat_name, mat, tf=None):
         if mesh is None or mesh.NumTriangles == 0:
             return
         b = self._bucket(cat_name, mat)
@@ -159,6 +160,8 @@ class Collector(object):
         base = len(pos) // 3
         gz = self.gz
         for p in mesh.Vertices:
+            if tf is not None:  # linked model -> host coordinates
+                p = tf.OfPoint(p)
             # Revit (X east, Y north, Z up) -> glTF (X, Z up, -Y)
             pos.append(p.X * FT)
             pos.append((p.Z - gz) * FT)
@@ -169,7 +172,7 @@ class Collector(object):
             idx.append(base + t.get_Index(1))
             idx.append(base + t.get_Index(2))
 
-    def add_geometry(self, geom, cat):
+    def add_geometry(self, geom, cat, src_doc=None, tf=None):
         cat_name = cat.Name if cat is not None else "Other"
         for g in geom:
             if isinstance(g, DB.Solid):
@@ -180,13 +183,13 @@ class Collector(object):
                         mesh = f.Triangulate()
                     except Exception:
                         continue
-                    self._add_mesh(mesh, cat_name, self._mat(f.MaterialElementId, cat))
+                    self._add_mesh(mesh, cat_name, self._mat(f.MaterialElementId, cat, src_doc), tf)
             elif isinstance(g, DB.Mesh):
-                self._add_mesh(g, cat_name, self._mat(g.MaterialElementId, cat))
+                self._add_mesh(g, cat_name, self._mat(g.MaterialElementId, cat, src_doc), tf)
             elif isinstance(g, DB.GeometryInstance):
                 inst = g.GetInstanceGeometry()
                 if inst is not None:
-                    self.add_geometry(inst, cat)
+                    self.add_geometry(inst, cat, src_doc, tf)
 
     def as_groups(self):
         out = []
@@ -198,6 +201,28 @@ class Collector(object):
         return out
 
 
+def _is_model(e):
+    cat = e.Category
+    return cat is not None and cat.CategoryType == DB.CategoryType.Model
+
+
+def _link_elements(li, view):
+    """Elements of a loaded link visible in the host view, as work items
+    (element, link document, link -> host transform). None if not loaded."""
+    ldoc = li.GetLinkDocument()
+    if ldoc is None:
+        return None
+    tf = li.GetTotalTransform()
+    try:  # Revit 2024+: linked elements visible in the host view
+        elems = DB.FilteredElementCollector(doc, view.Id, li.Id) \
+            .WhereElementIsNotElementType().ToElements()
+    except Exception:  # older API: everything in the link
+        elems = DB.FilteredElementCollector(ldoc) \
+            .WhereElementIsNotElementType().ToElements()
+    return [(e, ldoc, tf) for e in elems
+            if _is_model(e) and not isinstance(e, DB.RevitLinkInstance)]
+
+
 def export(view, ground_ft, include_links, path):
     opts = DB.Options()
     opts.View = view
@@ -206,34 +231,53 @@ def export(view, ground_ft, include_links, path):
 
     elems = [e for e in DB.FilteredElementCollector(doc, view.Id)
              .WhereElementIsNotElementType().ToElements()]
+    # work items: (element, its document, transform to host or None)
     keep = []
-    link_cat = int(DB.BuiltInCategory.OST_RvtLinks)
+    links = []
     for e in elems:
-        cat = e.Category
-        if cat is None or cat.CategoryType != DB.CategoryType.Model:
+        if isinstance(e, DB.RevitLinkInstance):
+            # Links are handled separately: the link instance's own geometry
+            # read with the host view in Options comes back empty, and its
+            # category (RVT Links) is not a Model category.
+            if include_links:
+                links.append(e)
             continue
-        if _id(cat.Id) == link_cat and not include_links:
-            continue
-        keep.append(e)
+        if _is_model(e):
+            keep.append((e, doc, None))
+    link_info = []
+    for li in links:
+        items = _link_elements(li, view)
+        link_info.append((li.Name, len(items) if items is not None else None))
+        keep.extend(items or [])
+
+    # linked elements have no view of their own in the link document
+    opts_link = DB.Options()
+    opts_link.ComputeReferences = False
+    opts_link.IncludeNonVisibleObjects = False
+    try:
+        opts_link.DetailLevel = view.DetailLevel
+    except Exception:
+        pass
 
     col = Collector(ground_ft)
     skipped = 0
     with forms.ProgressBar(title="DQT - Export Flyover GLB ({value} of {max_value})",
                            cancellable=True, step=20) as pb:
-        for i, e in enumerate(keep):
+        for i, (e, src_doc, tf) in enumerate(keep):
             if pb.cancelled:
                 return None
             try:
-                geom = e.get_Geometry(opts)
+                geom = e.get_Geometry(opts if tf is None else opts_link)
                 if geom is not None:
-                    col.add_geometry(geom, e.Category)
+                    col.add_geometry(geom, e.Category, src_doc, tf)
             except Exception:
                 skipped += 1
             pb.update_progress(i + 1, len(keep))
 
     groups = col.as_groups()
     if not groups:
-        return {"elements": len(keep), "verts": 0, "tris": 0, "skipped": skipped}
+        return {"elements": len(keep), "verts": 0, "tris": 0, "skipped": skipped,
+                "links": link_info}
 
     geo = get_georef()
     extras = {"dqt_flyover": {
@@ -252,7 +296,7 @@ def export(view, ground_ft, include_links, path):
     nv, nt = glb_writer.write_glb(path, groups, col.materials, extras,
                                   generator="DQT Tools - Export Flyover GLB")
     return {"elements": len(keep), "verts": nv, "tris": nt, "skipped": skipped,
-            "cats": len(groups), "geo": geo}
+            "cats": len(groups), "geo": geo, "links": link_info}
 
 
 # --------------------------------------------------------------------------
@@ -448,6 +492,11 @@ def main():
     out.print_md("**Elements:** " + str(res["elements"]) + " &nbsp; **Categories:** " +
                  str(res["cats"]) + " &nbsp; **Triangles:** " + str(res["tris"]) +
                  " &nbsp; **Size:** " + str(round(size_mb, 1)) + " MB")
+    for name, n in res.get("links", []):
+        if n is None:
+            out.print_md("**Link not loaded, skipped:** " + name)
+        else:
+            out.print_md("**Link:** " + name + " - " + str(n) + " elements")
     if res["skipped"]:
         out.print_md("Skipped " + str(res["skipped"]) + " elements whose geometry could not be read.")
     if size_mb > 150:
