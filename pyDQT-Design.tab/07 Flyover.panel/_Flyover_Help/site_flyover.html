@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plot 6 site flyover</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;background:#0b1520;font-family:Inter,system-ui,sans-serif;overflow:hidden}
+#map{position:absolute;inset:0}
+.maplibregl-ctrl-attrib,.maplibregl-ctrl-logo{display:none!important}
+#attr{position:absolute;right:14px;bottom:10px;color:#fff;opacity:.75;font-size:12px;text-shadow:0 1px 2px #000;pointer-events:none}
+#compass{position:absolute;right:28px;top:24px;width:58px;height:58px;border-radius:50%;background:rgba(20,24,28,.82);pointer-events:none}
+#compass .n{position:absolute;left:0;right:0;top:-22px;text-align:center;color:#fff;font-weight:700;font-size:15px;text-shadow:0 1px 3px #000}
+#needle{position:absolute;inset:0;transform-origin:50% 50%}
+#title{position:absolute;left:40px;bottom:48px;border-left:5px solid #ffd400;padding:4px 0 4px 16px;color:#fff;text-shadow:0 2px 6px rgba(0,0,0,.6);opacity:0;pointer-events:none}
+#title h1{margin:0;font-size:46px;line-height:1.05;font-weight:700;letter-spacing:.5px}
+#title p{margin:6px 0 0;font-size:20px;opacity:.9}
+#panel{position:absolute;left:14px;top:14px;width:330px;max-height:calc(100% - 28px);overflow:auto;background:rgba(255,255,255,.96);border-radius:10px;padding:14px 16px;font-size:13px;color:#14202b;box-shadow:0 6px 24px rgba(0,0,0,.3)}
+#panel h2{margin:0 0 4px;font-size:16px}
+#panel h3{margin:14px 0 6px;font-size:13px;color:#b38600}
+#panel label{display:block;margin:6px 0 2px;color:#44515d}
+#panel input[type=text],#panel input[type=number],#panel textarea{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #c9d1d9;border-radius:6px;font:13px Inter,sans-serif}
+#panel textarea{height:80px;font-family:ui-monospace,monospace;font-size:12px}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+button{padding:7px 10px;border:0;border-radius:6px;background:#e9edf1;color:#14202b;font:600 13px Inter,sans-serif;cursor:pointer}
+button.pri{background:#ffd400}
+button.on{background:#14202b;color:#fff}
+.hint{color:#6a7681;font-size:12px;margin:4px 0}
+#status{margin-top:8px;font-size:12px;color:#14202b;font-weight:600}
+.two{display:flex;gap:8px}.two>div{flex:1}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="compass"><div class="n">N</div>
+<svg id="needle" viewBox="0 0 58 58"><polygon points="29,8 35,29 23,29" fill="#e53935"/><polygon points="29,50 35,29 23,29" fill="#fff"/></svg></div>
+<div id="title"><h1 id="tH"></h1><p id="tP"></p></div>
+<div id="attr">© Esri, Maxar, Earthstar Geographics · © OpenStreetMap contributors · OpenFreeMap</div>
+
+<div id="panel">
+<h2>Site flyover</h2>
+<div class="hint">Press <b>H</b> to hide/show this panel, <b>Space</b> to play, <b>R</b> to go to the start frame.</div>
+
+<h3>1 · Plot boundary</h3>
+<div class="row"><button id="bDraw">Draw on map</button><button id="bUndo">Undo point</button><button id="bClear">Clear</button></div>
+<div class="hint">Draw: click the plot corners on the map, then press Draw again to finish.</div>
+<label>Or paste coordinates, one point per line — lat, lng or SVY21 E, N</label>
+<textarea id="coords" placeholder="1.26420, 103.81210&#10;or&#10;26105.2, 28410.7"></textarea>
+<div class="row"><button id="bApply">Apply coordinates</button></div>
+
+<h3>2 · Text and massing</h3>
+<label>Title</label><input type="text" id="iTitle">
+<label>Subtitle</label><input type="text" id="iSub">
+<div class="two"><div><label>Massing height (m)</label><input type="number" id="iH" min="0" step="1"></div>
+<div><label>Duration (s)</label><input type="number" id="iDur" min="6" step="1"></div></div>
+<div class="two"><div><label>Orbit at end (°)</label><input type="number" id="iOrbit" step="5"></div>
+<div><label>Show 3D buildings</label><select id="iBld" style="width:100%;padding:6px;border-radius:6px;border:1px solid #c9d1d9"><option value="1">Yes</option><option value="0">No</option></select></div></div>
+
+<h3>3 · Final camera</h3>
+<div class="hint">Move the map (right-drag or Ctrl+drag to tilt/rotate) to the end shot you want, then:</div>
+<div class="row"><button id="bView">Use current view as end shot</button><button id="bViewReset">Reset end shot</button></div>
+
+<h3>4 · 3D model (optional)</h3>
+<label>Model file (.glb)</label><input type="file" id="iGlb" accept=".glb,.gltf">
+<label>Model origin at — lat, lng or SVY21 E, N</label><input type="text" id="iAnchor" placeholder="empty = centre of plot boundary">
+<div class="two"><div><label>Rotation (°)</label><input type="number" id="iRot" step="0.5"></div>
+<div><label>Elevation (m)</label><input type="number" id="iElev" step="0.5"></div></div>
+<div class="two"><div><label>Unit scale</label><input type="number" id="iScale" step="0.001"></div>
+<div style="display:flex;align-items:flex-end"><button id="bRemove" style="width:100%">Remove model</button></div></div>
+<div class="hint">A .glb from the DQT <b>Export Flyover GLB</b> tool places itself. Otherwise — unit scale: 1 if the GLB is in metres, 0.001 if in mm, 0.3048 if in feet. Tune rotation until the model lines up with the satellite image. The model rises out of the ground at the end of the shot; the yellow block is hidden while a model is loaded.</div>
+<div id="mStat" class="hint"></div>
+
+<h3>5 · Record</h3>
+<div class="row"><button id="bWarm">Preload tiles</button><button class="pri" id="bPlay">Play</button><button id="bStart">Start frame</button></div>
+<div class="hint">Preload once so imagery is sharp during playback. Then go full screen (F11), press H, start your screen recorder (OBS 3840×2160, 30 fps) and press Space.</div>
+<div id="status"></div>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+{
+const KEY='plotFlyover.v1';
+const FLY=window.FLY={grow:1,hasModel:false};
+const PIN=[103.81253,1.26389]; // Marina at Keppel Bay (from the shared Google Maps link)
+const D={
+  title:'KEPPEL BAY PLOT 6', sub:'Keppel Bay, Singapore', h:40, dur:18, orbit:40, bld:'1',
+  // placeholder ~90 m square at the pin — replace with the real boundary
+  poly:[[103.81213,1.26429],[103.81293,1.26429],[103.81293,1.26349],[103.81213,1.26349]],
+  end:null, anchor:'', rot:0, elev:0, mscale:1
+};
+let S; try{S=Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){S=Object.assign({},D)}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const $=id=>document.getElementById(id);
+const status=t=>$('status').textContent=t;
+
+// ---------- SVY21 -> WGS84 ----------
+function svy21ToLatLon(N,E){
+  const a=6378137,f=1/298.257223563,oLat=1.366666,oLon=103.833333,oN=38744.572,oE=28001.642,k=1;
+  const b=a*(1-f),e2=2*f-f*f,e4=e2*e2,e6=e4*e2;
+  const A0=1-e2/4-3*e4/64-5*e6/256,A2=3/8*(e2+e4/4+15*e6/128),A4=15/256*(e4+3*e6/4),A6=35*e6/3072;
+  const n=(a-b)/(a+b),n2=n*n,n3=n2*n,n4=n2*n2;
+  const G=a*(1-n)*(1-n2)*(1+9*n2/4+225*n4/64)*(Math.PI/180);
+  const M=lat=>{const r=lat*Math.PI/180;return a*(A0*r-A2*Math.sin(2*r)+A4*Math.sin(4*r)-A6*Math.sin(6*r))};
+  const Mp=M(oLat)+(N-oN)/k, s=(Mp/G)*Math.PI/180;
+  const lp=s+(3*n/2-27*n3/32)*Math.sin(2*s)+(21*n2/16-55*n4/32)*Math.sin(4*s)+(151*n3/96)*Math.sin(6*s)+(1097*n4/512)*Math.sin(8*s);
+  const sl2=Math.sin(lp)**2, rho=a*(1-e2)/Math.pow(1-e2*sl2,1.5), v=a/Math.sqrt(1-e2*sl2);
+  const p=v/rho,p2=p*p,p3=p2*p,p4=p3*p, sec=1/Math.cos(lp), t=Math.tan(lp),t2=t*t,t4=t2*t2,t6=t4*t2;
+  const Ep=E-oE,x=Ep/(k*v),x3=x**3,x5=x**5,x7=x**7, lf=t/(k*rho);
+  const lat=lp-lf*(Ep*x/2)+lf*(Ep*x3/24)*(-4*p2+9*p*(1-t2)+12*t2)
+    -lf*(Ep*x5/720)*(8*p4*(11-24*t2)-12*p3*(21-71*t2)+15*p2*(15-98*t2+15*t4)+180*p*(5*t2-3*t4)+360*t4)
+    +lf*(Ep*x7/40320)*(1385-3633*t2+4095*t4+1575*t6);
+  const lon=oLon*Math.PI/180+x*sec-(x3*sec/6)*(p+2*t2)
+    +(x5*sec/120)*(-4*p3*(1-6*t2)+p2*(9-68*t2)+72*p*t2+24*t4)-(x7*sec/5040)*(61+662*t2+1320*t4+720*t6);
+  return [lon*180/Math.PI,lat*180/Math.PI];
+}
+
+// ---------- map ----------
+const map=new maplibregl.Map({
+  container:'map', center:PIN, zoom:15.5, pitch:55, bearing:-30, maxPitch:75,
+  preserveDrawingBuffer:false, fadeDuration:0, attributionControl:false,
+  style:{
+    version:8,
+    glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+    sources:{
+      sat:{type:'raster',tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],tileSize:256,maxzoom:19},
+      omt:{type:'vector',url:'https://tiles.openfreemap.org/planet'}
+    },
+    sky:{'sky-color':'#9cc3e6','horizon-color':'#e6eef5','sky-horizon-blend':0.6,'horizon-fog-blend':0.8,'fog-color':'#e6eef5','fog-ground-blend':0.4,'atmosphere-blend':0.6},
+    layers:[
+      {id:'sat',type:'raster',source:'sat',paint:{'raster-saturation':-0.1,'raster-contrast':0.05}},
+      {id:'bld',type:'fill-extrusion',source:'omt','source-layer':'building',minzoom:13,
+        paint:{'fill-extrusion-color':'#eceff1','fill-extrusion-opacity':0.92,
+          'fill-extrusion-height':['coalesce',['get','render_height'],8],
+          'fill-extrusion-base':['coalesce',['get','render_min_height'],0]}},
+      {id:'roadname',type:'symbol',source:'omt','source-layer':'transportation_name',minzoom:15,
+        layout:{'symbol-placement':'line','text-field':['get','name'],'text-font':['Noto Sans Bold'],'text-size':15,'text-letter-spacing':0.03},
+        paint:{'text-color':'#ffffff','text-halo-color':'rgba(0,0,0,.75)','text-halo-width':1.6}}
+    ]
+  }
+});
+
+const polyFC=()=>{
+  const c=S.poly.length>=3?[[...S.poly,S.poly[0]]]:null;
+  return {type:'FeatureCollection',features:c?[{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:c}}]:[]};
+};
+const ptsFC=()=>({type:'FeatureCollection',features:S.poly.map(p=>({type:'Feature',properties:{},geometry:{type:'Point',coordinates:p}}))});
+const centroid=()=>{if(S.poly.length<3)return PIN;let x=0,y=0;S.poly.forEach(p=>{x+=p[0];y+=p[1]});return [x/S.poly.length,y/S.poly.length]};
+
+map.on('load',()=>{
+  map.addSource('plot',{type:'geojson',data:polyFC()});
+  map.addSource('pts',{type:'geojson',data:ptsFC()});
+  map.addLayer({id:'plot-fill',type:'fill',source:'plot',paint:{'fill-color':'#ffd400','fill-opacity':0.18}});
+  map.addLayer({id:'plot-mass',type:'fill-extrusion',source:'plot',paint:{'fill-extrusion-color':'#f7dc4a','fill-extrusion-opacity':0.62,'fill-extrusion-height':S.h,'fill-extrusion-base':0}});
+  map.addLayer({id:'plot-line',type:'line',source:'plot',layout:{'line-join':'round'},paint:{'line-color':'#ffd400','line-width':4}});
+  map.addLayer({id:'pts',type:'circle',source:'pts',paint:{'circle-radius':5,'circle-color':'#ffd400','circle-stroke-color':'#000','circle-stroke-width':1.5}});
+  applyBld(); map.jumpTo(endShot()); showStatic();
+  status('Ready. The yellow square is a placeholder — draw or paste the real Plot 6 boundary.');
+});
+const refresh=()=>{if(!map.getSource('plot'))return;map.getSource('plot').setData(polyFC());map.getSource('pts').setData(ptsFC());save()};
+const applyBld=()=>{if(map.getLayer('bld'))map.setLayoutProperty('bld','visibility',S.bld==='1'?'visible':'none')};
+map.on('rotate',()=>{$('needle').style.transform='rotate('+(-map.getBearing())+'deg)'});
+
+// ---------- camera path ----------
+function endShot(){
+  if(S.end)return S.end;
+  return {center:FLY.modelCenter||centroid(),zoom:16.9,pitch:62,bearing:-60};
+}
+function keys(){
+  const F=endShot(),O=+S.orbit||0;
+  return [
+    {u:0.00,z:3.0, p:0,       b:F.bearing+O+70},
+    {u:0.28,z:10.6,p:0,       b:F.bearing+O+45},
+    {u:0.46,z:14.6,p:F.pitch*0.55,b:F.bearing+O+20},
+    {u:0.64,z:F.zoom-0.45,p:F.pitch-3,b:F.bearing+O},
+    {u:1.00,z:F.zoom,p:F.pitch,b:F.bearing}
+  ];
+}
+function pchip(K,prop,u){
+  const n=K.length; let i=0; while(i<n-2&&u>K[i+1].u)i++;
+  const h=i=>K[i+1].u-K[i].u, d=i=>(K[i+1][prop]-K[i][prop])/h(i);
+  const tan=j=>{if(j===0)return d(0);if(j===n-1)return d(n-2);const a=d(j-1),b=d(j);if(a*b<=0)return 0;const w1=2*h(j)+h(j-1),w2=h(j)+2*h(j-1);return (w1+w2)/(w1/a+w2/b)};
+  const hh=h(i),s=Math.min(Math.max((u-K[i].u)/hh,0),1),s2=s*s,s3=s2*s;
+  return (2*s3-3*s2+1)*K[i][prop]+(s3-2*s2+s)*hh*tan(i)+(-2*s3+3*s2)*K[i+1][prop]+(s3-s2)*hh*tan(i+1);
+}
+const ease=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
+function camAt(u){
+  const K=keys(),e=0.5*u+0.5*ease(u); // half linear, half eased: no dead stop, soft start/end
+  return {center:endShot().center,zoom:pchip(K,'z',e),pitch:Math.max(0,Math.min(75,pchip(K,'p',e))),bearing:pchip(K,'b',e)};
+}
+function fx(u){ // plot reveal + title
+  const r=Math.min(Math.max((u-0.55)/0.25,0),1), m=Math.min(Math.max((u-0.62)/0.3,0),1);
+  if(map.getLayer('plot-line')){
+    map.setPaintProperty('plot-line','line-opacity',r);
+    map.setPaintProperty('plot-fill','fill-opacity',0.18*r);
+    map.setPaintProperty('plot-mass','fill-extrusion-height',Math.max(0.01,(+S.h||0)*ease(m)));
+    map.setPaintProperty('plot-mass','fill-extrusion-opacity',m>0&&!FLY.hasModel?0.62:0);
+    map.setLayoutProperty('pts','visibility',playing||warming?'none':'visible');
+  }
+  const t=Math.min(Math.max((u-0.72)/0.12,0),1);
+  FLY.grow=Math.max(0.001,ease(m)); map.triggerRepaint();
+  $('title').style.opacity=t; $('title').style.transform='translateX('+((1-t)*-24)+'px)';
+}
+function showStatic(){ // editing view: everything visible
+  if(!map.getLayer('plot-line'))return;
+  map.setPaintProperty('plot-line','line-opacity',1);map.setPaintProperty('plot-fill','fill-opacity',0.18);
+  map.setPaintProperty('plot-mass','fill-extrusion-height',+S.h||0.01);map.setPaintProperty('plot-mass','fill-extrusion-opacity',FLY.hasModel?0:0.62);FLY.grow=1;map.triggerRepaint();
+  map.setLayoutProperty('pts','visibility','visible');$('title').style.opacity=1;$('title').style.transform='none';
+}
+
+let playing=false,warming=false,raf=0;
+function play(){
+  if(warming)return; cancelAnimationFrame(raf); playing=true; drawing=false; $('bDraw').classList.remove('on');
+  const T=Math.max(6,+S.dur||18)*1000, hold=800; let t0=null;
+  goStart(true);
+  const step=ts=>{
+    if(t0===null)t0=ts;
+    const el=ts-t0-hold, u=Math.min(Math.max(el/T,0),1);
+    map.jumpTo(camAt(u)); fx(u);
+    if(el<T+1500)raf=requestAnimationFrame(step); else {playing=false;status('Done. Stop your recording.')}
+  };
+  raf=requestAnimationFrame(step); status('Playing…');
+}
+function goStart(anim){ cancelAnimationFrame(raf); if(!anim)playing=false; map.jumpTo(camAt(0)); fx(0); }
+const idle=ms=>new Promise(r=>{let done=false;const f=()=>{if(!done){done=true;r()}};map.once('idle',f);setTimeout(f,ms)});
+async function warm(){
+  if(playing||warming)return; warming=true; const N=26;
+  for(let i=0;i<=N;i++){ map.jumpTo(camAt(i/N)); fx(i/N); status('Preloading tiles '+Math.round(i/N*100)+'%'); await idle(6000); }
+  warming=false; goStart(false); status('Tiles cached. Ready to record — press Space.');
+}
+
+// ---------- editing ----------
+let drawing=false;
+map.on('click',e=>{ if(!drawing)return; S.poly.push([+e.lngLat.lng.toFixed(7),+e.lngLat.lat.toFixed(7)]); refresh(); status(S.poly.length+' points'); });
+$('bDraw').onclick=()=>{
+  if(!drawing){ drawing=true; cancelAnimationFrame(raf); playing=false; S.poly=[]; refresh(); showStatic();
+    map.easeTo({center:centroid(),zoom:17.5,pitch:0,bearing:0,duration:800});
+    $('bDraw').classList.add('on'); $('bDraw').textContent='Finish drawing'; status('Click the plot corners…'); }
+  else { drawing=false; $('bDraw').classList.remove('on'); $('bDraw').textContent='Draw on map';
+    $('coords').value=S.poly.map(p=>p[1].toFixed(6)+', '+p[0].toFixed(6)).join('\n'); refresh(); status('Boundary saved ('+S.poly.length+' points).'); }
+};
+$('bUndo').onclick=()=>{S.poly.pop();refresh()};
+$('bClear').onclick=()=>{S.poly=[];refresh()};
+const parsePt=line=>{
+  const m=String(line).match(/-?\d+(\.\d+)?/g); if(!m||m.length<2)return null;
+  const a=+m[0],b=+m[1];
+  if(Math.abs(a)<=180&&Math.abs(b)<=180)return Math.abs(a)>90?[a,b]:[b,a]; // lat,lng (or lng,lat)
+  return svy21ToLatLon(b,a); // SVY21 E,N
+};
+// expose to the 3D-model module below (after parsePt exists: const is not hoisted)
+Object.assign(FLY,{map,S,D,refresh,syncInputs:()=>{for(const[id,k]of[['iAnchor','anchor'],['iRot','rot'],['iElev','elev'],['iScale','mscale']])$(id).value=S[k]},save,parsePt,centroid,showStatic,status:t=>$('mStat').textContent=t});
+$('bApply').onclick=()=>{
+  const pts=[];
+  for(const line of $('coords').value.split(/\n/)){ const p=parsePt(line); if(p)pts.push(p); }
+  if(pts.length<3){status('Need at least 3 points.');return}
+  S.poly=pts.map(p=>[+p[0].toFixed(7),+p[1].toFixed(7)]); refresh(); showStatic();
+  map.easeTo({center:centroid(),zoom:17,pitch:50,duration:900}); status('Boundary applied ('+pts.length+' points).');
+};
+$('bView').onclick=()=>{const c=map.getCenter();S.end={center:[c.lng,c.lat],zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing()};save();status('End shot saved.')};
+$('bViewReset').onclick=()=>{S.end=null;save();status('End shot reset to default around the plot.')};
+$('bWarm').onclick=warm; $('bPlay').onclick=play; $('bStart').onclick=()=>goStart(false);
+
+// ---------- settings ----------
+const bind=(id,k,num)=>{const e=$(id);e.value=S[k];e.addEventListener('input',()=>{S[k]=num?+e.value:e.value;save();upd()})};
+const upd=()=>{FLY.onChange&&FLY.onChange();$('tH').textContent=S.title;$('tP').textContent=S.sub;applyBld();if(map.getLayer('plot-mass')&&!playing)map.setPaintProperty('plot-mass','fill-extrusion-height',+S.h||0.01)};
+bind('iTitle','title');bind('iSub','sub');bind('iH','h',1);bind('iDur','dur',1);bind('iOrbit','orbit',1);bind('iBld','bld');bind('iAnchor','anchor');bind('iRot','rot',1);bind('iElev','elev',1);bind('iScale','mscale',1);upd();
+$('coords').value=S.poly.map(p=>p[1].toFixed(6)+', '+p[0].toFixed(6)).join('\n');
+
+addEventListener('keydown',e=>{
+  if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
+  if(e.key==='h'||e.key==='H'){const p=$('panel');p.style.display=p.style.display==='none'?'':'none'}
+  else if(e.code==='Space'){e.preventDefault();play()}
+  else if(e.key==='r'||e.key==='R')goStart(false);
+});
+}
+</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+const F=window.FLY,{map,S}=F;
+let scene=null,camera=null,renderer=null,model=null,place=null,bc=null;
+
+// keep the last model in this browser (IndexedDB) so it survives reopening the file
+const db=()=>new Promise((res,rej)=>{const r=indexedDB.open('plotFlyover',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const dbPut=async(v)=>{try{const d=await db();d.transaction('f','readwrite').objectStore('f').put(v,'model')}catch(e){}};
+const dbGet=async()=>{try{const d=await db();return await new Promise(r=>{const q=d.transaction('f').objectStore('f').get('model');q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)})}catch(e){return null}};
+
+function computePlace(){
+  const o=(S.anchor&&F.parsePt(S.anchor))||F.centroid();
+  const mc=maplibregl.MercatorCoordinate.fromLngLat(o,+S.elev||0);
+  place={x:mc.x,y:mc.y,z:mc.z,s:mc.meterInMercatorCoordinateUnits()*(+S.mscale||1),r:-(+S.rot||0)*Math.PI/180};
+  F.modelCenter=null;
+  if(model&&bc){ // where the model's footprint centre lands on the map
+    const xr=bc.x*Math.cos(place.r)+bc.z*Math.sin(place.r), zr=-bc.x*Math.sin(place.r)+bc.z*Math.cos(place.r);
+    const ll=new maplibregl.MercatorCoordinate(place.x+xr*place.s,place.y+zr*place.s,0).toLngLat();
+    F.modelCenter=[ll.lng,ll.lat];
+  }
+  map.triggerRepaint();
+}
+F.onChange=computePlace;
+
+const layer={
+  id:'bim-model',type:'custom',renderingMode:'3d',
+  onAdd(m,gl){
+    camera=new THREE.Camera(); scene=new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xffffff,0x8a9099,1.6));
+    const sun=new THREE.DirectionalLight(0xffffff,1.6); sun.position.set(60,120,80); scene.add(sun);
+    renderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:true});
+    renderer.autoClear=false;
+  },
+  render(gl,matrix){
+    if(!model||!place)return;
+    const l=new THREE.Matrix4().makeTranslation(place.x,place.y,place.z)
+      .scale(new THREE.Vector3(place.s,-place.s,place.s))
+      .multiply(new THREE.Matrix4().makeRotationX(Math.PI/2))
+      .multiply(new THREE.Matrix4().makeRotationY(place.r))
+      .multiply(new THREE.Matrix4().makeScale(1,Math.max(0.001,F.grow),1));
+    camera.projectionMatrix=new THREE.Matrix4().fromArray(matrix).multiply(l);
+    renderer.resetState(); renderer.render(scene,camera);
+  }
+};
+const addLayer=()=>{ if(!map.getLayer('bim-model'))map.addLayer(layer,'plot-line'); computePlace(); };
+if(map.loaded()&&map.getLayer('plot-line'))addLayer(); else map.on('load',addLayer);
+
+function loadBuffer(buf,name,isNew){
+  new GLTFLoader().parse(buf,'',g=>{
+    if(model)scene.remove(model);
+    model=g.scene; scene.add(model); F.hasModel=true;
+    const b=new THREE.Box3().setFromObject(model),sz=b.getSize(new THREE.Vector3());
+    bc=b.getCenter(new THREE.Vector3());
+    const meta=g.asset&&g.asset.extras&&g.asset.extras.dqt_flyover;
+    let msg='Loaded '+(name||'model')+' — '+sz.x.toFixed(1)+' × '+sz.z.toFixed(1)+' m, '+sz.y.toFixed(1)+' m high.';
+    if(meta&&isNew){
+      S.anchor=meta.origin_E.toFixed(3)+', '+meta.origin_N.toFixed(3); S.rot=+meta.rotation_deg; S.elev=0; S.mscale=1;
+      if(JSON.stringify(S.poly)===JSON.stringify(F.D.poly)){S.poly=[];F.refresh()} // drop the placeholder square
+      S.end=null; F.syncInputs(); F.save();
+      msg+=' Placed from SVY21 in the file ('+meta.source+' / '+meta.view+').';
+    } else if(meta) msg+=' (DQT export — using your saved placement.)';
+    F.status(msg);
+    computePlace(); F.showStatic();
+    if(isNew&&F.modelCenter)map.easeTo({center:F.modelCenter,zoom:17,pitch:55,duration:1000});
+  },err=>F.status('Could not read this file: '+(err&&err.message||err)));
+}
+document.getElementById('iGlb').addEventListener('change',async e=>{
+  const f=e.target.files[0]; if(!f)return; F.status('Reading '+f.name+'…');
+  const buf=await f.arrayBuffer(); dbPut({name:f.name,buf}); loadBuffer(buf,f.name,true);
+});
+document.getElementById('bRemove').onclick=async()=>{
+  if(model&&scene)scene.remove(model); model=null; bc=null; F.hasModel=false; computePlace(); F.showStatic();
+  try{const d=await db();d.transaction('f','readwrite').objectStore('f').delete('model')}catch(e){}
+  F.status('Model removed.');
+};
+dbGet().then(v=>{ if(v&&v.buf){ const go=()=>loadBuffer(v.buf,v.name); if(scene)go(); else map.on('load',()=>setTimeout(go,0)); } });
+</script>
+</body>
+</html>

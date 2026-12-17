@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Export Flyover GLB - Flyover Help</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="page-header">
+  <div class="inner">
+    <div>
+      <h1>Export Flyover GLB v1.0</h1>
+      <p class="subtitle">by Dang Quoc Truong (DQT)</p>
+    </div>
+    <span class="badge">Step 1 of 1</span>
+  </div>
+</div>
+<div class="wrap">
+  <p class="crumbs"><a href="index.html">Flyover</a><span>&rsaquo;</span>Export Flyover GLB</p>
+
+  <div class="card">
+    <h2>What it does</h2>
+    <p class="lede">Exports everything visible in the active 3D view to a single <b>.glb</b> file that the DQT Site Flyover page can show on top of the satellite map, already in the right place and facing the right way.</p>
+    <p>Geometry is written in metres with glTF axes (Y up), grouped into one node per Revit category and coloured by material. The SVY21 position of the model origin and the true-north rotation are read from the project's shared coordinates and saved inside the file, so the flyover page needs no manual placement.</p>
+  </div>
+
+  <div class="card">
+    <h2>What the window shows</h2>
+    <dl class="kv">
+      <dt class="v-dark">3D view</dt><dd>The view being exported. Only elements visible in it are included (hidden elements, categories and anything outside the section box are left out).</dd>
+      <dt class="v-gold">Shared coordinates</dt><dd>SVY21 Easting, Northing and elevation of the model origin, plus the angle of project north from true north. A warning appears if the numbers don't look like SVY21.</dd>
+      <dt class="v-dark">Ground level</dt><dd>This level becomes 0 m in the flyover, so the building sits on the map surface. Defaults to the level closest to 0.</dd>
+      <dt class="v-dark">Include linked models</dt><dd>Also exports the geometry of linked RVT files that are visible in the view. Off by default.</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h2>Workflow</h2>
+    <ol class="steps">
+      <li><b>Prepare a 3D view</b> - hide MEP, furniture, rooms or anything you don't want in the video; use a section box to limit the area.</li>
+      <li><b>Check shared coordinates</b> - the project should be set up in SVY21 (Manage &rsaquo; Coordinates). The window shows the values it found.</li>
+      <li><b>Run Export Flyover GLB</b> - pick the ground level and the output file, then press <b>Export GLB</b>.</li>
+      <li><b>Read the report</b> - the output window lists elements, categories, triangles and file size.</li>
+      <li><b>Load in the flyover page</b> - open the <a href="site_flyover.html">Site Flyover page</a> (it ships in this help folder), section 4 &middot; 3D model, choose the .glb. Position, rotation and scale fill in automatically.</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>Good to know</h2>
+    <div class="box tip"><b>Keep it light.</b> For a smooth flyover keep the file under about 100&ndash;150 MB. Structure + facade is usually enough for an aerial shot.</div>
+    <div class="box tip"><b>Fine-tune if needed.</b> If the model sits a little off on the satellite image (imagery itself can be off by a few metres), adjust Rotation or the origin field in the flyover page; your edits are kept.</div>
+    <div class="box warn"><b>Flat shading.</b> The file has no normals or textures, so curved surfaces look faceted and materials show as plain colours. This matches the clay-style look of a construction sequence.</div>
+  </div>
+
+  <footer class="site">Flyover &middot; Dang Quoc Truong (DQT) &copy; 2026</footer>
+</div>
+</body>
+</html>
