@@ -2,7 +2,7 @@
 
 **pyRevit extension for Autodesk Revit — BIM Designer tools.**
 
-> 62 tools · 7 panels · Revit 2024 – 2027
+> 63 tools · 8 panels · Revit 2024 – 2027
 
 pyDQT-Design adds a single **pyDQT-Design** tab to the Revit ribbon, organised into
 panels that follow the modelling workflow from interface setup and element selection,
@@ -57,7 +57,7 @@ Author: **Dang Quoc Truong (DQT)**
 2. Under **Custom Extension Directories**, click **Add folder** and select the **parent
    folder that contains `pyDQT-Design.extension`** (the `pyDQT-Design` folder) — not
    `pyDQT-Design.extension` itself, and not `pyDQT-Design.tab`.
-3. Click **Save Settings & Reload**. The **pyDQT-Design** tab appears with 7 panels.
+3. Click **Save Settings & Reload**. The **pyDQT-Design** tab appears with 8 panels.
 
 **To update later:** delete the old `pyDQT-Design.extension` folder, extract the new ZIP
 to the same location, and press the pyRevit **Reload** button.
@@ -72,6 +72,7 @@ to the same location, and press the pyRevit **Reload** button.
 | **Annotate** | Dimensioning, tagging and annotation management between views and models. |
 | **Views-Sheets** | View and sheet management: batch operations, templates, numbering, section boxes. |
 | **Data** | Schedules, Excel export/import, parameter transfer, BCF coordination data. |
+| **Flyover** | Export a georeferenced 3D model for the satellite-map site flyover video. |
 | **Settings** | Element colour overrides and fill-pattern naming. |
 
 ## Tools
@@ -126,6 +127,9 @@ to the same location, and press the pyRevit **Reload** button.
 - **Schedule Copy** — Advanced schedule duplicator with template options.
 - **Text to Element** — Transfer Text Note values to intersecting elements.
 - **Transfer Para** — Transfer values between parameters on the same elements (all storage types).
+
+### Flyover
+- **Export Flyover GLB** — Export the active 3D view to a georeferenced .glb (SVY21 origin + true north stored in the file) for the Site Flyover page, which ships in the panel's help folder.
 
 ### Settings
 - **Color Splasher** — Auto-color elements by parameter value (gradient/random, legend, view filters).
