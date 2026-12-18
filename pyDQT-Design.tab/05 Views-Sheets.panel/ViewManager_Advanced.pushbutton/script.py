@@ -184,6 +184,7 @@ class EnhancedViewItem:
         self.id = view.Id
         self.name = view.Name
         self.view_type = self._get_view_type_name(view)
+        self.family_type = self._get_family_type_name(view, doc)
         self.view_template = self._get_view_template(view)
         self.scale = self._get_scale(view)
         self.detail_level = self._get_detail_level(view)
@@ -263,6 +264,25 @@ class EnhancedViewItem:
             pass
         return ""
         
+    def _get_family_type_name(self, view, doc):
+        """The view's type as in the Properties type selector
+        (e.g. "Documentation", "WK_DQT"); "" if it has none."""
+        try:
+            t = doc.GetElement(view.GetTypeId())
+        except Exception:
+            t = None
+        if t is None:
+            return ""
+        try:
+            return Element.Name.GetValue(t) or ""
+        except Exception:
+            pass
+        try:
+            p = t.get_Parameter(BuiltInParameter.ALL_MODEL_TYPE_NAME)
+            return (p.AsString() if p else "") or ""
+        except Exception:
+            return ""
+
     def _get_view_type_name(self, view):
         view_type_dict = {
             ViewType.FloorPlan: "Floor Plan",
@@ -1160,17 +1180,29 @@ class AdvancedViewManagerWindow(Window):
         filter_title.Foreground = Brushes.Black
         filter_title.Margin = Thickness(0, 0, 0, 5)
         
+        # Filled from the loaded views (_refresh_type_combos), so every
+        # view family in the model is listed (Structural Plan, Drafting...).
+        self._combo_updating = False
         self.type_combo = ComboBox()
         self.type_combo.Items.Add("All Types")
-        self.type_combo.Items.Add("Floor Plan")
-        self.type_combo.Items.Add("Ceiling Plan")
-        self.type_combo.Items.Add("Section")
-        self.type_combo.Items.Add("Elevation")
-        self.type_combo.Items.Add("3D View")
         self.type_combo.SelectedIndex = 0
         self.type_combo.Height = 24
-        self.type_combo.Margin = Thickness(0, 0, 0, 15)
-        self.type_combo.SelectionChanged += self._on_filter_changed
+        self.type_combo.Margin = Thickness(0, 0, 0, 6)
+        self.type_combo.SelectionChanged += self._on_type_changed
+
+        family_lbl = TextBlock()
+        family_lbl.Text = "View Type:"
+        family_lbl.FontSize = 9
+        family_lbl.Margin = Thickness(0, 0, 0, 3)
+
+        # View family types (as in the Properties type selector) of the
+        # views that match the Type above
+        self.family_combo = ComboBox()
+        self.family_combo.Items.Add("All View Types")
+        self.family_combo.SelectedIndex = 0
+        self.family_combo.Height = 24
+        self.family_combo.Margin = Thickness(0, 0, 0, 15)
+        self.family_combo.SelectionChanged += self._on_filter_changed
         
         # QUICK SELECT section
         select_title = TextBlock()
@@ -1233,6 +1265,8 @@ class AdvancedViewManagerWindow(Window):
         stack.Children.Add(self.search_box)
         stack.Children.Add(filter_title)
         stack.Children.Add(self.type_combo)
+        stack.Children.Add(family_lbl)
+        stack.Children.Add(self.family_combo)
         stack.Children.Add(select_title)
         stack.Children.Add(select_all_btn)
         stack.Children.Add(clear_btn)
@@ -1282,6 +1316,7 @@ class AdvancedViewManagerWindow(Window):
         columns = [
             ("View Name", "name", 200),
             ("Type", "view_type", 120),
+            ("View Type", "family_type", 150),
             ("Level", "level_name", 100),
             ("View Template", "view_template", 150),
             ("Scale", "scale", 60),
@@ -1429,10 +1464,45 @@ class AdvancedViewManagerWindow(Window):
             except:
                 pass
         
+        # Grouped like the Properties type selector: view family, then
+        # view type, then name.
+        self.all_views.sort(key=lambda v: (v.view_type.lower(),
+                                           (v.family_type or "").lower(),
+                                           v.name.lower()))
+
         # Every reload (Refresh, Batch Rename, Duplicate, Delete, Excel)
         # rebuilds the rows, so the custom columns are refilled here.
         self._fill_custom_params(self.all_views)
+        self._refresh_type_combos()
         self._update_summary_cards()
+
+    def _set_combo_items(self, combo, first, items):
+        """Replace a combo's items, keeping the current choice if it still
+        exists (else the first item). Does not raise SelectionChanged work."""
+        current = str(combo.SelectedItem) if combo.SelectedItem is not None else first
+        self._combo_updating = True
+        try:
+            combo.Items.Clear()
+            combo.Items.Add(first)
+            for it in items:
+                combo.Items.Add(it)
+            combo.SelectedItem = current if (current == first or current in items) else first
+        finally:
+            self._combo_updating = False
+
+    def _refresh_type_combos(self):
+        if not hasattr(self, "type_combo"):
+            return
+        types = sorted(set(v.view_type for v in self.all_views), key=lambda t: t.lower())
+        self._set_combo_items(self.type_combo, "All Types", types)
+        self._refresh_family_combo()
+
+    def _refresh_family_combo(self):
+        t = str(self.type_combo.SelectedItem) if self.type_combo.SelectedItem else "All Types"
+        fams = sorted(set(v.family_type for v in self.all_views
+                          if v.family_type and (t == "All Types" or v.view_type == t)),
+                      key=lambda f: f.lower())
+        self._set_combo_items(self.family_combo, "All View Types", fams)
     
     def _param_display_value(self, element, param_name):
         """A view parameter's value as the text shown in a custom column."""
@@ -1483,6 +1553,7 @@ class AdvancedViewManagerWindow(Window):
         self.filtered_views.Clear()
         
         type_filter = str(self.type_combo.SelectedItem) if self.type_combo.SelectedItem else "All Types"
+        family_filter = str(self.family_combo.SelectedItem) if self.family_combo.SelectedItem else "All View Types"
         template_filter = str(self.template_combo.SelectedItem) if self.template_combo.SelectedItem else "All Views"
         sheets_filter = str(self.sheets_combo.SelectedItem) if self.sheets_combo.SelectedItem else "All Views"
         search_text = self.search_box.Text.lower() if hasattr(self, 'search_box') and self.search_box.Text else ""
@@ -1494,6 +1565,8 @@ class AdvancedViewManagerWindow(Window):
             
             # Type filter - "All Types" shows all
             if type_filter != "All Types" and view.view_type != type_filter:
+                continue
+            if family_filter != "All View Types" and view.family_type != family_filter:
                 continue
             
             # Template filter
@@ -1559,6 +1632,15 @@ class AdvancedViewManagerWindow(Window):
     
     def _on_filter_changed(self, sender, args):
         """Filter changed"""
+        if self._combo_updating:
+            return
+        self._apply_filters()
+
+    def _on_type_changed(self, sender, args):
+        """Type changed: list that family's view types, then filter."""
+        if self._combo_updating:
+            return
+        self._refresh_family_combo()
         self._apply_filters()
     
     def _on_edit(self, sender, args):
