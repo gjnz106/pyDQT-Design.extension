@@ -173,6 +173,19 @@ class Config:
 # ENHANCED VIEW ITEM
 # =====================================================
 
+def _element_name(e):
+    """Element.Name that also works for element types in IronPython."""
+    try:
+        return Element.Name.GetValue(e) or ""
+    except Exception:
+        pass
+    try:
+        p = e.get_Parameter(BuiltInParameter.ALL_MODEL_TYPE_NAME)
+        return (p.AsString() if p else "") or ""
+    except Exception:
+        return ""
+
+
 class EnhancedViewItem:
     """Enhanced view item with all properties"""
     
@@ -212,6 +225,7 @@ class EnhancedViewItem:
         self.scale = self._get_scale(view)
         self.detail_level = self._get_detail_level(view)
         self.title_on_sheet = self._get_title_on_sheet(view)
+        self.family_type = self._get_family_type_name(view, self.doc)
 
     def _get_crop_data(self, view):
         """Get crop box data: (active, visible, min_str, max_str).
@@ -691,9 +705,12 @@ class EditViewsDialog(Window):
     
     DETAIL_LEVELS = ["Coarse", "Medium", "Fine"]
     
-    def __init__(self, items, template_names):
+    def __init__(self, items, template_names, view_type_names=None, view_type_note=""):
         self.items = items
         self.template_names = template_names
+        # view family types the selection can switch to (same ViewFamily)
+        self.view_type_names = view_type_names or []
+        self.view_type_note = view_type_note
         self.changes = None
         
         self.Title = "Edit Views - Dang Quoc Truong (DQT)"
@@ -741,18 +758,26 @@ class EditViewsDialog(Window):
             self.name_chk.IsEnabled = False
             self.name_box.IsEnabled = False
         
+        self.vtype_chk, self.vtype_combo = self._add_combo_row(
+            form, 1, "View Type", self.view_type_names, self._common("family_type"))
+        if not self.view_type_names:
+            self.vtype_chk.IsEnabled = False
+            self.vtype_combo.Items.Add(self.view_type_note or "(no other view types)")
+            self.vtype_combo.SelectedIndex = 0
+            self.vtype_combo.IsEnabled = False
+
         self.template_chk, self.template_combo = self._add_combo_row(
-            form, 1, "View Template", self.template_names, self._common("view_template"))
+            form, 2, "View Template", self.template_names, self._common("view_template"))
         
         scale = self._common("scale")
         self.scale_chk, self.scale_box = self._add_text_row(
-            form, 2, "Scale (1 : n)", scale if scale not in (None, "0") else "")
+            form, 3, "Scale (1 : n)", scale if scale not in (None, "0") else "")
         
         self.detail_chk, self.detail_combo = self._add_combo_row(
-            form, 3, "Detail Level", self.DETAIL_LEVELS, self._common("detail_level"))
+            form, 4, "Detail Level", self.DETAIL_LEVELS, self._common("detail_level"))
         
         self.title_chk, self.title_box = self._add_text_row(
-            form, 4, "Title on Sheet", self._common("title_on_sheet") or "")
+            form, 5, "Title on Sheet", self._common("title_on_sheet") or "")
         
         root.Children.Add(form)
         
@@ -849,6 +874,12 @@ class EditViewsDialog(Window):
                 return
             changes['name'] = name
         
+        if self.view_type_names and self.vtype_chk.IsChecked:
+            if self.vtype_combo.SelectedItem is None:
+                MessageBox.Show("Pick a view type.", "Edit Views")
+                return
+            changes['view_type'] = str(self.vtype_combo.SelectedItem)
+
         if self.template_chk.IsChecked:
             if self.template_combo.SelectedItem is None:
                 MessageBox.Show("Pick a view template (or None).", "Edit Views")
@@ -1666,8 +1697,36 @@ class AdvancedViewManagerWindow(Window):
             return
         self._edit_items([node.Item])
     
+    def _view_type_choices(self, items):
+        """View family types the selected views can switch to: those of the
+        same ViewFamily (e.g. all Structural Plan types). Returns
+        (OrderedDict name -> ElementId, note shown when there are none)."""
+        families = set()
+        for item in items:
+            try:
+                t = self.doc.GetElement(item.element.GetTypeId())
+                families.add(t.ViewFamily if isinstance(t, ViewFamilyType) else None)
+            except Exception:
+                families.add(None)
+        if None in families:
+            return OrderedDict(), "(not available for this view kind)"
+        if len(families) != 1:
+            return OrderedDict(), "(selected views are of different kinds)"
+        fam = families.pop()
+        found = []
+        for vft in FilteredElementCollector(self.doc).OfClass(ViewFamilyType):
+            try:
+                if vft.ViewFamily == fam:
+                    found.append((_element_name(vft), vft.Id))
+            except Exception:
+                pass
+        found.sort(key=lambda x: x[0].lower())
+        return OrderedDict(found), "(no other view types)"
+
     def _edit_items(self, items):
-        dialog = EditViewsDialog(items, self._get_all_templates())
+        self._vtype_ids, note = self._view_type_choices(items)
+        dialog = EditViewsDialog(items, self._get_all_templates(),
+                                 list(self._vtype_ids.keys()), note)
         dialog.Owner = self
         if not dialog.ShowDialog() or not dialog.changes:
             return
@@ -1708,6 +1767,14 @@ class AdvancedViewManagerWindow(Window):
                         changes['template']), "Edit Views")
                     return None, []
         
+        vtype_id = None
+        if 'view_type' in changes:
+            vtype_id = getattr(self, "_vtype_ids", {}).get(changes['view_type'])
+            if vtype_id is None:
+                MessageBox.Show("View type '{0}' no longer exists.".format(
+                    changes['view_type']), "Edit Views")
+                return None, []
+
         detail_map = {
             "Coarse": ViewDetailLevel.Coarse,
             "Medium": ViewDetailLevel.Medium,
@@ -1731,6 +1798,11 @@ class AdvancedViewManagerWindow(Window):
                         view.Name = changes['name']
                     except Exception as e:
                         errors.append("name - {0}".format(e))
+                if vtype_id is not None and view.GetTypeId() != vtype_id:
+                    try:
+                        view.ChangeTypeId(vtype_id)
+                    except Exception as e:
+                        errors.append("view type - {0}".format(e))
                 if template_id is not None:
                     try:
                         view.ViewTemplateId = template_id
