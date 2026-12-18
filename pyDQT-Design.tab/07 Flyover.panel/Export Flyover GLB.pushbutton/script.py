@@ -109,9 +109,104 @@ def get_georef():
 # --------------------------------------------------------------------------
 # Geometry export
 # --------------------------------------------------------------------------
+COLOUR_MODES = ("material", "clay", "view")
+COLOUR_LABELS = ("Material colours (shading colour of each material)",
+                 "Plain white / clay (like Hidden Line)",
+                 "View overrides (element / filter / category colours, else material)")
+CLAY = (0.93, 0.93, 0.91)
+
+
+def _ogs_colour(ogs):
+    """OverrideGraphicSettings -> (rgb or None, alpha or None), or None if it
+    sets neither a surface colour nor transparency."""
+    if ogs is None:
+        return None
+    rgb = None
+    for name in ("SurfaceForegroundPatternColor", "SurfaceBackgroundPatternColor",
+                 "ProjectionFillColor"):
+        c = getattr(ogs, name, None)
+        try:
+            if c is not None and c.IsValid:
+                rgb = (c.Red / 255.0, c.Green / 255.0, c.Blue / 255.0)
+                break
+        except Exception:
+            pass
+    alpha = None
+    try:
+        if ogs.Transparency:
+            alpha = 1.0 - ogs.Transparency / 100.0
+    except Exception:
+        pass
+    if rgb is None and alpha is None:
+        return None
+    return (rgb, alpha)
+
+
+class ViewOverrides(object):
+    """Colour an element the way the view's graphic overrides do:
+    element override (host only) > first matching filter > category."""
+
+    def __init__(self, view):
+        self.view = view
+        self.filters = []   # (kind, categories or ids, ElementFilter, colour)
+        self._cat = {}
+        try:
+            fids = list(view.GetOrderedFilters())   # Revit 2021+: top wins
+        except Exception:
+            fids = list(view.GetFilters())
+        for fid in fids:
+            try:
+                if not view.GetFilterVisibility(fid):
+                    continue
+                if hasattr(view, "GetIsFilterEnabled") and not view.GetIsFilterEnabled(fid):
+                    continue
+                col = _ogs_colour(view.GetFilterOverrides(fid))
+                if col is None:
+                    continue
+                fe = doc.GetElement(fid)
+                if isinstance(fe, DB.ParameterFilterElement):
+                    cats = set(_id(c) for c in fe.GetCategories())
+                    self.filters.append(("param", cats, fe.GetElementFilter(), col))
+                elif isinstance(fe, DB.SelectionFilterElement):
+                    ids = set(_id(i) for i in fe.GetElementIds())
+                    self.filters.append(("sel", ids, None, col))
+            except Exception:
+                continue
+
+    def colour(self, e, is_host):
+        if is_host:
+            try:
+                col = _ogs_colour(self.view.GetElementOverrides(e.Id))
+                if col is not None:
+                    return col
+            except Exception:
+                pass
+        cat = e.Category
+        cid = _id(cat.Id) if cat is not None else None
+        for kind, keys, ef, col in self.filters:
+            try:
+                if kind == "sel":
+                    if is_host and _id(e.Id) in keys:
+                        return col
+                elif cid in keys and (ef is None or ef.PassesFilter(e)):
+                    return col
+            except Exception:
+                continue
+        if cat is None:
+            return None
+        if cid not in self._cat:
+            try:
+                self._cat[cid] = _ogs_colour(self.view.GetCategoryOverrides(cat.Id))
+            except Exception:
+                self._cat[cid] = None
+        return self._cat[cid]
+
+
 class Collector(object):
-    def __init__(self, ground_ft):
+    def __init__(self, ground_ft, mode="material"):
         self.gz = ground_ft
+        self.mode = mode
+        self.force = None      # (rgb or None, alpha or None) for the current element
         self.groups = {}       # category -> {mat_index: {"pos": [], "idx": []}}
         self.materials = []
         self._mat_index = {}   # key -> index
@@ -140,6 +235,11 @@ class Collector(object):
             rgba = self._rgba_of_material(cat.Material.Id, src_doc)
         if rgba is None:
             rgba = GREY
+        if self.mode == "clay":
+            rgba = CLAY + (rgba[3],)   # keep glass see-through
+        elif self.force is not None:
+            rgb, alpha = self.force
+            rgba = (rgb or rgba[:3]) + (rgba[3] if alpha is None else alpha,)
         key = tuple(round(v, 3) for v in rgba)
         if key not in self._mat_index:
             self._mat_index[key] = len(self.materials)
@@ -223,7 +323,7 @@ def _link_elements(li, view):
             if _is_model(e) and not isinstance(e, DB.RevitLinkInstance)]
 
 
-def export(view, ground_ft, include_links, path):
+def export(view, ground_ft, include_links, path, colour_mode="material"):
     opts = DB.Options()
     opts.View = view
     opts.ComputeReferences = False
@@ -259,7 +359,8 @@ def export(view, ground_ft, include_links, path):
     except Exception:
         pass
 
-    col = Collector(ground_ft)
+    col = Collector(ground_ft, colour_mode)
+    vo = ViewOverrides(view) if colour_mode == "view" else None
     skipped = 0
     with forms.ProgressBar(title="DQT - Export Flyover GLB ({value} of {max_value})",
                            cancellable=True, step=20) as pb:
@@ -269,6 +370,7 @@ def export(view, ground_ft, include_links, path):
             try:
                 geom = e.get_Geometry(opts if tf is None else opts_link)
                 if geom is not None:
+                    col.force = vo.colour(e, tf is None) if vo is not None else None
                     col.add_geometry(geom, e.Category, src_doc, tf)
             except Exception:
                 skipped += 1
@@ -291,6 +393,7 @@ def export(view, ground_ft, include_links, path):
         "ground_shared_elev_m": round(geo["Z"] + ground_ft * FT, 3),
         "source": doc.Title,
         "view": view.Name,
+        "colour_mode": colour_mode,
         "exported": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
     }}
     nv, nt = glb_writer.write_glb(path, groups, col.materials, extras,
@@ -305,7 +408,7 @@ def export(view, ground_ft, include_links, path):
 XAML = """<Window
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="%%TITLE%%" Height="470" Width="560"
+    Title="%%TITLE%%" Height="530" Width="560"
     WindowStartupLocation="CenterScreen"
     Background="#FFFFFF" ResizeMode="NoResize">
   <Window.Resources>
@@ -367,6 +470,9 @@ XAML = """<Window
       <TextBlock Text="Ground level (becomes 0 m in the flyover)" Foreground="#5D4E37" FontWeight="SemiBold"/>
       <ComboBox x:Name="LevelCombo" Margin="0,2,0,8" Height="26" BorderBrush="#E0E0E0"/>
 
+      <TextBlock Text="Colours" Foreground="#5D4E37" FontWeight="SemiBold"/>
+      <ComboBox x:Name="ColourCombo" Margin="0,2,0,8" Height="26" BorderBrush="#E0E0E0"/>
+
       <CheckBox x:Name="LinksCheck" Content="Include linked models (slower, bigger file)"
                 Foreground="#333333" Margin="0,2,0,10"/>
 
@@ -404,6 +510,10 @@ class ExportWindow(object):
         self.path_box = f("PathBox")
         self.level_combo = f("LevelCombo")
         self.links = f("LinksCheck")
+        self.colour_combo = f("ColourCombo")
+        for label in COLOUR_LABELS:
+            self.colour_combo.Items.Add(label)
+        self.colour_combo.SelectedIndex = 0
 
         f("ViewText").Text = view.Name
         msg = ("E " + str(round(geo["E"], 2)) + "   N " + str(round(geo["N"], 2)) +
@@ -458,7 +568,9 @@ class ExportWindow(object):
             return
         i = self.level_combo.SelectedIndex
         ground = self.levels[i].ProjectElevation if 0 <= i < len(self.levels) else 0.0
-        self.result = {"path": path, "ground": ground, "links": bool(self.links.IsChecked)}
+        ci = self.colour_combo.SelectedIndex
+        self.result = {"path": path, "ground": ground, "links": bool(self.links.IsChecked),
+                       "colours": COLOUR_MODES[ci] if 0 <= ci < len(COLOUR_MODES) else "material"}
         self.win.Close()
 
     def show(self):
@@ -477,7 +589,7 @@ def main():
     opts = ExportWindow(view, list(levels), geo).show()
     if not opts:
         return
-    res = export(view, opts["ground"], opts["links"], opts["path"])
+    res = export(view, opts["ground"], opts["links"], opts["path"], opts["colours"])
     if res is None:
         forms.alert("Export cancelled.", title="DQT - " + TOOL_NAME)
         return
@@ -492,6 +604,7 @@ def main():
     out.print_md("**Elements:** " + str(res["elements"]) + " &nbsp; **Categories:** " +
                  str(res["cats"]) + " &nbsp; **Triangles:** " + str(res["tris"]) +
                  " &nbsp; **Size:** " + str(round(size_mb, 1)) + " MB")
+    out.print_md("**Colours:** " + COLOUR_LABELS[COLOUR_MODES.index(opts["colours"])])
     for name, n in res.get("links", []):
         if n is None:
             out.print_md("**Link not loaded, skipped:** " + name)

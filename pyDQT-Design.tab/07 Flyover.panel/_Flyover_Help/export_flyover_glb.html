@@ -30,6 +30,7 @@
       <dt class="v-dark">3D view</dt><dd>The view being exported. Only elements visible in it are included (hidden elements, categories and anything outside the section box are left out).</dd>
       <dt class="v-gold">Shared coordinates</dt><dd>SVY21 Easting, Northing and elevation of the model origin, plus the angle of project north from true north. A warning appears if the numbers don't look like SVY21.</dd>
       <dt class="v-dark">Ground level</dt><dd>This level becomes 0 m in the flyover, so the building sits on the map surface. Defaults to the level closest to 0.</dd>
+      <dt class="v-gold">Colours</dt><dd><b>Material colours</b> - the Shading colour and transparency of each material (what you see in Shaded / Consistent Colors, not Hidden Line). <b>Plain white / clay</b> - everything off-white like Hidden Line; glass stays see-through. <b>View overrides</b> - the colour the view gives an element through Override Graphics in View (element), the first matching View Filter, or the category override, in that order; elements without an override keep their material colour. Uses the surface pattern colour and transparency of the override.</dd>
       <dt class="v-dark">Include linked models</dt><dd>Also exports linked RVT files that are visible in the view, element by element, placed with the link's position and grouped under their own categories (Walls, Floors...). On Revit 2024+ only linked elements visible in the view are taken. Links that are not loaded are skipped and listed in the report. Off by default.</dd>
     </dl>
   </div>
@@ -49,7 +50,7 @@
     <h2>Good to know</h2>
     <div class="box tip"><b>Keep it light.</b> For a smooth flyover keep the file under about 100&ndash;150 MB. Structure + facade is usually enough for an aerial shot.</div>
     <div class="box tip"><b>Fine-tune if needed.</b> If the model sits a little off on the satellite image (imagery itself can be off by a few metres), adjust Rotation or the origin field in the flyover page; your edits are kept.</div>
-    <div class="box warn"><b>Flat shading.</b> The file has no normals or textures, so curved surfaces look faceted and materials show as plain colours. This matches the clay-style look of a construction sequence.</div>
+    <div class="box warn"><b>Flat shading.</b> The file has no normals or textures, so curved surfaces look faceted and materials show as plain colours. The Revit visual style (Hidden Line, Realistic...) is not exported - pick the look with <b>Colours</b>. This matches the clay-style look of a construction sequence.</div>
   </div>
 
   <footer class="site">Flyover &middot; Dang Quoc Truong (DQT) &copy; 2026</footer>
