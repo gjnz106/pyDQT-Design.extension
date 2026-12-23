@@ -4,7 +4,8 @@
 Pure Python (no Revit, no WPF) so it can be tested outside Revit; works in
 IronPython 2.7 and CPython 3.
 
-Rules, applied to each PDF's name (without .pdf) in this order:
+Rules, applied to each file's name (without its extension, which is kept)
+in this order:
   1. Find / Replace  (plain text or regular expression, optional ignore case)
   2. Pattern         tokens filled in, e.g. "{sheet_number}_{sheet_name}"
   3. Case            keep / UPPER / lower / Title
@@ -54,6 +55,7 @@ class Row(object):
         self.path = path
         self.folder = os.path.dirname(path)
         self.old_name = os.path.basename(path)
+        self.ext = os.path.splitext(self.old_name)[1]   # kept as is
         self.new_name = self.old_name
         self.sheet = ""
         self.status = UNCHANGED
@@ -72,20 +74,38 @@ def _natural_key(s):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s)]
 
 
-def list_pdfs(folder, subfolders=False):
-    """Full paths of the .pdf files in folder, natural-sorted."""
+# file-type choices: label -> extensions ("*" = every file)
+FILE_TYPES = [
+    ("PDF (*.pdf)", (".pdf",)),
+    ("CAD (*.dwg, *.dxf)", (".dwg", ".dxf")),
+    ("DWG (*.dwg)", (".dwg",)),
+    ("DXF (*.dxf)", (".dxf",)),
+    ("PDF + CAD (*.pdf, *.dwg, *.dxf)", (".pdf", ".dwg", ".dxf")),
+    ("All files (*.*)", ("*",)),
+]
+
+
+def _wanted(name, exts):
+    if name.startswith("~dqt_") or name == LOG_NAME:
+        return False
+    return "*" in exts or os.path.splitext(name)[1].lower() in exts
+
+
+def list_pdfs(folder, subfolders=False, exts=(".pdf",)):
+    """Full paths of the files with these extensions in folder, natural-sorted."""
+    exts = tuple(e.lower() for e in exts)
     out = []
     if not folder or not os.path.isdir(folder):
         return out
     if subfolders:
         for root, _dirs, files in os.walk(folder):
             for f in files:
-                if f.lower().endswith(".pdf"):
+                if _wanted(f, exts):
                     out.append(os.path.join(root, f))
     else:
         for f in os.listdir(folder):
             p = os.path.join(folder, f)
-            if f.lower().endswith(".pdf") and os.path.isfile(p):
+            if _wanted(f, exts) and os.path.isfile(p):
                 out.append(p)
     out.sort(key=lambda p: (_natural_key(os.path.dirname(p)), _natural_key(os.path.basename(p))))
     return out
@@ -218,7 +238,7 @@ def build_preview(paths, opts, sheets=None, project=None, today=None):
         if not new:
             row.status, row.kind = EMPTY, "error"
             continue
-        row.new_name = new + ".pdf"
+        row.new_name = new + row.ext
         row.status, row.kind = OK, "ok"
 
     _check_conflicts(rows)
@@ -265,7 +285,7 @@ def rename(rows, log_folder):
     errors = []
     temps = []
     for k, r in enumerate(todo):
-        tmp = os.path.join(r.folder, "~dqt_tmp_{0}_{1}.pdf".format(os.getpid(), k))
+        tmp = os.path.join(r.folder, "~dqt_tmp_{0}_{1}{2}".format(os.getpid(), k, r.ext))
         try:
             os.rename(r.path, tmp)
             temps.append((r, tmp))
@@ -308,7 +328,7 @@ def undo(log_folder):
         if not os.path.isfile(new):
             errors.append("{0}: not found".format(os.path.basename(new)))
             continue
-        tmp = os.path.join(os.path.dirname(new), "~dqt_undo_{0}_{1}.pdf".format(os.getpid(), k))
+        tmp = os.path.join(os.path.dirname(new), "~dqt_undo_{0}_{1}{2}".format(os.getpid(), k, os.path.splitext(new)[1]))
         try:
             os.rename(new, tmp)
             temps.append((tmp, new, old))

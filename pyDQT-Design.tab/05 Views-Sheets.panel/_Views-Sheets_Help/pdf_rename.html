@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>PDF Rename - Views-Sheets Help</title>
+<title>PDF / CAD Rename - Views-Sheets Help</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="page-header">
   <div class="inner">
     <div>
-      <h1>PDF Rename</h1>
+      <h1>PDF / CAD Rename</h1>
       <p class="subtitle">by Dang Quoc Truong (DQT)</p>
     </div>
     <span class="badge">Sheets</span>
@@ -17,12 +17,12 @@
 </div>
 
 <div class="wrap">
-  <p class="crumbs"><a href="index.html">Views-Sheets Toolset</a><span>&rsaquo;</span>PDF Rename</p>
+  <p class="crumbs"><a href="index.html">Views-Sheets Toolset</a><span>&rsaquo;</span>PDF / CAD Rename</p>
 
   <div class="card">
     <h2>What it does</h2>
     <p class="lede">
-      Renames every PDF in a folder by rules, for example turning
+      Renames every PDF or CAD file (DWG / DXF) in a folder by rules, for example turning
       <code>Project - Sheet - A-101 - Floor Plan.pdf</code> into
       <code>P123_A-101_FLOOR PLAN L1_B.pdf</code>. Sheet data (number, name,
       revision, any sheet parameter) comes from the open model, matched by
@@ -33,7 +33,7 @@
 
   <div class="card">
     <h2>The rules</h2>
-    <p>Applied to each file name (without <code>.pdf</code>) in this order:</p>
+    <p>Applied to each file name (without its extension - <code>.pdf</code>, <code>.dwg</code>... is kept as it is) in this order:</p>
     <dl class="kv">
       <dt class="v-dark">1. Find / Replace</dt><dd>Replace text in the current name. Tick <b>Regex</b> for a regular expression (use <code>\1</code> for groups), <b>Ignore case</b> to match upper and lower case alike. Leave Find empty to skip.</dd>
       <dt class="v-gold">2. Pattern</dt><dd>The new name, built from tokens and plain text. Pick tokens from <b>Insert token</b>. <code>{name}</code> alone keeps the (find/replaced) name.</dd>
@@ -63,7 +63,7 @@
     <h2>Workflow</h2>
     <ol class="steps">
       <li>Open the model the PDFs were printed from (only needed for sheet and project tokens).</li>
-      <li>Run <b>PDF Rename</b> and pick the folder (tick <b>Include subfolders</b> to take those too; files stay in their own folder).</li>
+      <li>Run <b>PDF/CAD Rename</b>, pick the folder and the <b>file type</b> (PDF, CAD = DWG + DXF, DWG, DXF, PDF + CAD, or All files), and tick <b>Include subfolders</b> to take those too (files stay in their own folder).</li>
       <li>Set the rules. The preview updates as you type.</li>
       <li>Check the preview: <b>red</b> rows are skipped (the Status column says why), <b>grey</b> rows keep their name.</li>
       <li>Press <b>Rename</b> and confirm. If the result is not what you wanted, press <b>Undo last rename</b>.</li>
@@ -75,7 +75,8 @@
     <div class="box tip"><b>Matching sheets.</b> The sheet number must appear in the file name as a whole word: <code>A-101</code> matches <code>... - A-101 - Plan.pdf</code> but not <code>A-1010.pdf</code>. When several sheet numbers fit, the longest wins. A file with no matching sheet is skipped when the pattern uses a sheet token.</div>
     <div class="box tip"><b>Nothing is overwritten.</b> A new name used twice, or already taken by a file that is not itself being renamed, is skipped. Names can be swapped or shifted (1&rarr;2, 2&rarr;3) because files are renamed in two steps.</div>
     <div class="box tip"><b>Undo.</b> The last rename is recorded in <code>_dqt_pdf_rename_log.txt</code> in the chosen folder; <b>Undo last rename</b> reads it and restores the names. Your rules and folder are remembered for next time.</div>
-    <div class="box warn"><b>Close the PDFs first.</b> A file open in a PDF viewer cannot be renamed; it is listed under Problems and keeps its name.</div>
+    <div class="box warn"><b>CAD xrefs.</b> A DWG that other DWGs attach as an external reference (for example the view files Revit writes when <i>Export views on sheets and links as external references</i> is on) is found by its file name: renaming it breaks that xref. Rename only the main sheet DWGs, or export without xrefs. Companion <code>.pcp</code> files are not renamed unless you pick <b>All files</b>.</div>
+    <div class="box warn"><b>Close the PDFs first.</b> A file open in a PDF viewer or in AutoCAD cannot be renamed; it is listed under Problems and keeps its name.</div>
   </div>
 
   <div class="pagenav">
