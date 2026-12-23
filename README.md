@@ -2,7 +2,7 @@
 
 **pyRevit extension for Autodesk Revit — BIM Designer tools.**
 
-> 63 tools · 8 panels · Revit 2024 – 2027
+> 64 tools · 8 panels · Revit 2024 – 2027
 
 pyDQT-Design adds a single **pyDQT-Design** tab to the Revit ribbon, organised into
 panels that follow the modelling workflow from interface setup and element selection,
@@ -117,6 +117,7 @@ to the same location, and press the pyRevit **Reload** button.
 - **Sheet Manager** — Advanced sheet management.
 - **View Manager** — Advanced view management with summary cards.
 - **View Template** — Standalone view-template manager.
+- **PDF Rename** — Batch-rename PDF files by rules (find/replace, token pattern with sheet number/name/revision/parameters, case, spaces) with preview and undo.
 
 ### Data
 - **BCF Reader** — Read BCF files from IFC Delta Viewer and navigate issues in Revit.
