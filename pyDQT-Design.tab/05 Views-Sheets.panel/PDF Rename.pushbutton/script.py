@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-__title__ = "PDF\nRename"
-__doc__ = """Batch-rename PDF files in a folder by rules.
+__title__ = "PDF/CAD\nRename"
+__doc__ = """Batch-rename PDF and CAD (DWG/DXF) files in a folder by rules.
 
 Find / Replace (text or regex), a name pattern with tokens such as
 {sheet_number}, {sheet_name}, {revision}, {n} or any sheet parameter
@@ -33,7 +33,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import pdf_rename_core as core  # noqa: E402
 
-TOOL_NAME = "PDF Rename"
+TOOL_NAME = "PDF / CAD Rename"
 CASE_LABELS = ("Keep", "UPPER", "lower", "Title")
 
 
@@ -52,8 +52,8 @@ def _open_help_page(html_filename):
 
 
 HELP_TEXT = (
-    "PDF Rename\n\n"
-    "1. Pick the folder with the PDFs.\n"
+    "PDF / CAD Rename\n\n"
+    "1. Pick the folder and the file type (PDF, DWG, DXF...).\n"
     "2. Set the rules: Find / Replace, Pattern (tokens), Case, Spaces.\n"
     "3. Check the preview (red rows are skipped), then Rename.\n\n"
     "Tokens: {name} {n} {sheet_number} {sheet_name} {revision} "
@@ -192,6 +192,7 @@ XAML = """<Window
     <StackPanel Grid.Row="1" Margin="16,12,16,4">
       <DockPanel>
         <TextBlock Text="Folder" Style="{StaticResource Lbl}" Width="80"/>
+        <ComboBox x:Name="TypeCombo" DockPanel.Dock="Right" Width="210" Height="26" Margin="10,0,0,0"/>
         <CheckBox x:Name="SubCheck" DockPanel.Dock="Right" Content="Include subfolders"
                   VerticalAlignment="Center" Margin="10,0,0,0" Foreground="#333333"/>
         <Button x:Name="BrowseBtn" DockPanel.Dock="Right" Content="Browse..."
@@ -310,6 +311,7 @@ class RenameWindow(object):
         f = self.win.FindName
         self.folder_box = f("FolderBox")
         self.sub_check = f("SubCheck")
+        self.type_combo = f("TypeCombo")
         self.find_box = f("FindBox")
         self.replace_box = f("ReplaceBox")
         self.regex_check = f("RegexCheck")
@@ -336,6 +338,8 @@ class RenameWindow(object):
         self.token_combo.SelectedIndex = 0
         for label in CASE_LABELS:
             self.case_combo.Items.Add(label)
+        for label, _exts in core.FILE_TYPES:
+            self.type_combo.Items.Add(label)
         self._load_settings()
         self._busy = False
 
@@ -350,6 +354,7 @@ class RenameWindow(object):
         self.folder_box.TextChanged += self._on_folder_changed
         self.sub_check.Checked += self._on_folder_changed
         self.sub_check.Unchecked += self._on_folder_changed
+        self.type_combo.SelectionChanged += self._on_folder_changed
         f("BrowseBtn").Click += self._on_browse
         f("HelpBtn").Click += self._on_help
         f("UndoBtn").Click += self._on_undo
@@ -362,7 +367,8 @@ class RenameWindow(object):
             ("Sheet tokens use the {0} sheets of the open model; ".format(n) if n else
              "No sheets found in the open model, so sheet tokens are not available; ")
             + "the sheet number must appear in the file name. "
-              "Red rows are skipped; grey rows keep their name.")
+              "Red rows are skipped; grey rows keep their name. "
+              "CAD: renaming a DWG that other DWGs attach as an xref breaks that xref.")
         self._scan()
 
     # ---- settings (remembered between runs)
@@ -381,6 +387,9 @@ class RenameWindow(object):
                 return default
         self.folder_box.Text = get("folder", "")
         self.sub_check.IsChecked = get("subfolders", "0") == "1"
+        labels = [t[0] for t in core.FILE_TYPES]
+        ft = get("file_type", labels[0])
+        self.type_combo.SelectedIndex = labels.index(ft) if ft in labels else 0
         self.find_box.Text = get("find", "")
         self.replace_box.Text = get("replace", "")
         self.regex_check.IsChecked = get("regex", "0") == "1"
@@ -400,6 +409,7 @@ class RenameWindow(object):
             o = self._opts()
             cfg.folder = self.folder_box.Text or ""
             cfg.subfolders = "1" if self.sub_check.IsChecked else "0"
+            cfg.file_type = core.FILE_TYPES[max(0, self.type_combo.SelectedIndex)][0]
             cfg.find = o["find"]
             cfg.replace = o["replace"]
             cfg.regex = "1" if o["regex"] else "0"
@@ -430,7 +440,9 @@ class RenameWindow(object):
 
     def _scan(self):
         folder = (self.folder_box.Text or "").strip()
-        self.paths = core.list_pdfs(folder, bool(self.sub_check.IsChecked))
+        ti = self.type_combo.SelectedIndex
+        exts = core.FILE_TYPES[ti][1] if 0 <= ti < len(core.FILE_TYPES) else (".pdf",)
+        self.paths = core.list_pdfs(folder, bool(self.sub_check.IsChecked), exts)
         self._preview()
 
     def _preview(self):
@@ -446,7 +458,7 @@ class RenameWindow(object):
         elif not os.path.isdir(folder):
             self.summary.Text = "Folder not found."
         else:
-            self.summary.Text = "{0} PDF(s): {1} to rename, {2} skipped".format(
+            self.summary.Text = "{0} file(s): {1} to rename, {2} skipped".format(
                 len(self.rows), n_ok, n_err)
         self.rename_btn.IsEnabled = n_ok > 0
 
@@ -490,7 +502,7 @@ class RenameWindow(object):
         todo = [r for r in self.rows if r.will_rename]
         if not todo:
             return
-        if MessageBox.Show("Rename {0} PDF file(s)?\n\nYou can revert it with "
+        if MessageBox.Show("Rename {0} file(s)?\n\nYou can revert it with "
                            "'Undo last rename'.".format(len(todo)),
                            "DQT - " + TOOL_NAME, MessageBoxButton.YesNo) != MessageBoxResult.Yes:
             return
